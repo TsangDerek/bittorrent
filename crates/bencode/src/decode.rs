@@ -73,60 +73,71 @@ pub fn decode(input: &[u8]) -> Result<Value, Error> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn parses_positive_int() {
-        assert_eq!(decode(b"i42e"), Ok(Value::Int(42)));
+    mod int {
+        use super::*;
+
+        // ---- valid ----
+
+        #[test]
+        fn parses_positive() {
+            assert_eq!(decode(b"i42e"), Ok(Value::Int(42)));
+        }
+
+        #[test]
+        fn parses_negative() {
+            assert_eq!(decode(b"i-7e"), Ok(Value::Int(-7)));
+        }
+
+        #[test]
+        fn parses_zero() {
+            assert_eq!(decode(b"i0e"), Ok(Value::Int(0)));
+        }
+
+        // ---- invalid number ----
+
+        #[test]
+        fn rejects_leading_zero() {
+            assert!(matches!(decode(b"i03e"), Err(Error::InvalidInteger { .. })));
+        }
+
+        #[test]
+        fn rejects_negative_zero() {
+            assert!(matches!(decode(b"i-0e"), Err(Error::InvalidInteger { .. })));
+        }
+
+        #[test]
+        fn rejects_empty() {
+            assert!(matches!(decode(b"ie"), Err(Error::InvalidInteger { .. })));
+        }
+
+        #[test]
+        fn rejects_lone_minus() {
+            assert!(matches!(decode(b"i-e"), Err(Error::InvalidInteger { .. })));
+        }
+
+        #[test]
+        fn rejects_plus_sign() {
+            assert!(matches!(decode(b"i+5e"), Err(Error::InvalidInteger { .. })));
+        }
+
+        // ---- structural errors ----
+
+        #[test]
+        fn missing_end_is_eof() {
+            assert_eq!(decode(b"i42"), Err(Error::UnexpectedEof));
+        }
+
+        #[test]
+        fn wrong_first_byte_is_unexpected_byte() {
+            assert_eq!(
+                decode(b"x42e"),
+                Err(Error::UnexpectedByte { byte: b'x', pos: 0 })
+            );
+        }
     }
 
-    #[test]
-    fn parses_negative_int() {
-        assert_eq!(decode(b"i-7e"), Ok(Value::Int(-7)));
-    }
-
-    #[test]
-    fn rejects_leading_zero() {
-        assert!(decode(b"i02e").is_err());
-    }
-    /*b"i0e"   → Ok(Value::Int(0))
-    b"ie"    → error
-    b"i-e"   → error
-    b"i-0e"  → error
-    b"i+5e"  → error
-    b"i42"   → Err(Error::UnexpectedEof)
-    b"x42e"  → Err(Error::UnexpectedByte { byte: b'x', pos: 0 })
-    */
-
-    #[test]
-    fn parses_positive_zero() {
-        assert_eq!(decode(b"i0e"), Ok(Value::Int(0)));
-    }
-
-    #[test]
-    fn rejects_empty_number() {
-        assert!(decode(b"ie").is_err());
-    }
-
-    #[test]
-    fn rejects_negative_zero() {
-        assert!(decode(b"i-0e").is_err());
-    }
-
-    #[test]
-    fn rejects_non_digit_number() {
-        assert!(decode(b"i+5e").is_err());
-        assert!(decode(b"i-e").is_err());
-    }
-
-    #[test]
-    fn rejects_no_terminator() {
-        assert_eq!(decode(b"i42"), Err(Error::UnexpectedEof));
-    }
-
-    #[test]
-    fn wrong_first_byte_is_unexpected_byte() {
-        assert_eq!(
-            decode(b"x42e"),
-            Err(Error::UnexpectedByte { byte: b'x', pos: 0 })
-        );
+    mod bytes {
+        #[allow(unused_imports)] // TODO: remove once byte string tests are added
+        use super::*;
     }
 }
