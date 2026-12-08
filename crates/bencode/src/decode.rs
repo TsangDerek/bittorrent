@@ -20,6 +20,19 @@ impl<'a> Decoder<'a> {
         Some(byte)
     }
 
+    /// Reads bytes up to `terminator`, consumes the terminator,
+    /// and returns the bytes before it.
+    fn read_until(&mut self, terminator: u8) -> Result<&'a [u8], Error> {
+        let start = self.pos;
+        loop {
+            let byte = self.advance().ok_or(Error::UnexpectedEof)?;
+            if byte == terminator {
+                break;
+            }
+        }
+        Ok(&self.input[start..self.pos - 1])
+    }
+
     fn parse_int(&mut self) -> Result<Value, Error> {
         let start = self.pos;
         let first = self.advance().ok_or(Error::UnexpectedEof)?;
@@ -29,15 +42,7 @@ impl<'a> Decoder<'a> {
                 pos: start,
             });
         }
-        let digits_start = self.pos;
-        loop {
-            let byte = self.advance().ok_or(Error::UnexpectedEof)?;
-            if byte == b'e' {
-                break;
-            }
-        }
-        let digits = &self.input[digits_start..self.pos - 1];
-
+        let digits = self.read_until(b'e')?;
         let (negative, number) = match digits.strip_prefix(b"-") {
             Some(rest) => (true, rest),
             None => (false, digits),
