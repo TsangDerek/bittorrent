@@ -5,4 +5,6 @@ pub enum Error {
     UnexpectedByte { byte: u8, pos: usize },
 
     InvalidInteger { pos: usize },
+
+    InvalidLength { pos: usize },
 }
