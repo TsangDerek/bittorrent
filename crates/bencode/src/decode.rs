@@ -87,4 +87,46 @@ mod tests {
     fn rejects_leading_zero() {
         assert!(decode(b"i02e").is_err());
     }
+    /*b"i0e"   → Ok(Value::Int(0))
+    b"ie"    → error
+    b"i-e"   → error
+    b"i-0e"  → error
+    b"i+5e"  → error
+    b"i42"   → Err(Error::UnexpectedEof)
+    b"x42e"  → Err(Error::UnexpectedByte { byte: b'x', pos: 0 })
+    */
+
+    #[test]
+    fn parses_positive_zero() {
+        assert_eq!(decode(b"i0e"), Ok(Value::Int(0)));
+    }
+
+    #[test]
+    fn rejects_empty_number() {
+        assert!(decode(b"ie").is_err());
+    }
+
+    #[test]
+    fn rejects_negative_zero() {
+        assert!(decode(b"i-0e").is_err());
+    }
+
+    #[test]
+    fn rejects_non_digit_number() {
+        assert!(decode(b"i+5e").is_err());
+        assert!(decode(b"i-e").is_err());
+    }
+
+    #[test]
+    fn rejects_no_terminator() {
+        assert_eq!(decode(b"i42"), Err(Error::UnexpectedEof));
+    }
+
+    #[test]
+    fn wrong_first_byte_is_unexpected_byte() {
+        assert_eq!(
+            decode(b"x42e"),
+            Err(Error::UnexpectedByte { byte: b'x', pos: 0 })
+        );
+    }
 }
