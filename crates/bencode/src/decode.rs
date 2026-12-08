@@ -67,11 +67,50 @@ impl<'a> Decoder<'a> {
             .map_err(|_| Error::InvalidInteger { pos: start })?;
         Ok(Value::Int(n))
     }
+
+    fn parse_bytes(&mut self) -> Result<Value, Error> {
+        let start = self.pos;
+
+        let digits = self.read_until(b':')?;
+
+        if digits.is_empty() || !digits.iter().all(|b| b.is_ascii_digit()) {
+            return Err(Error::InvalidLength { pos: start });
+        }
+        if digits.starts_with(b"0") && digits.len() > 1 {
+            return Err(Error::InvalidLength { pos: start });
+        }
+
+        let text = std::str::from_utf8(digits).map_err(|_| Error::InvalidLength { pos: start })?;
+        let len: usize = text
+            .parse()
+            .map_err(|_| Error::InvalidLength { pos: start })?;
+
+        let remaining = self.input.len() - self.pos;
+        if len > remaining {
+            return Err(Error::UnexpectedEof);
+        }
+
+        let bytes = &self.input[self.pos..self.pos + len];
+        self.pos += len;
+        Ok(Value::Bytes(bytes.to_vec()))
+    }
+
+    fn parse_value(&mut self) -> Result<Value, Error> {
+        match self.peek() {
+            Some(b'i') => self.parse_int(),
+            Some(b'0'..=b'9') => self.parse_bytes(),
+            Some(byte) => Err(Error::UnexpectedByte {
+                byte,
+                pos: self.pos,
+            }),
+            None => Err(Error::UnexpectedEof),
+        }
+    }
 }
 
 pub fn decode(input: &[u8]) -> Result<Value, Error> {
     let mut decoder = Decoder::new(input);
-    decoder.parse_int()
+    decoder.parse_value()
 }
 
 #[cfg(test)]
@@ -144,5 +183,41 @@ mod tests {
     mod bytes {
         #[allow(unused_imports)] // TODO: remove once byte string tests are added
         use super::*;
+
+        //  ---- valid ----
+
+        #[test]
+        fn parses_byte_string() {
+            assert_eq!(decode(b"4:spam"), Ok(Value::Bytes(b"spam".to_vec())));
+        }
+
+        #[test]
+        fn parses_empty_string() {
+            assert_eq!(decode(b"0:"), Ok(Value::Bytes(vec![])));
+        }
+
+        #[test]
+        fn parses_raw_bytes() {
+            assert_eq!(decode(b"2:\xff\xfe"), Ok(Value::Bytes(vec![0xff, 0xfe])));
+        }
+
+        //  ---- structural errors -----
+        #[test]
+        fn incorrect_length_is_eof() {
+            assert_eq!(decode(b"5:spam"), Err(Error::UnexpectedEof));
+        }
+
+        #[test]
+        fn missing_colon_is_eof() {
+            assert_eq!(decode(b"4"), Err(Error::UnexpectedEof));
+        }
+
+        #[test]
+        fn rejects_leading_zero_in_length() {
+            assert!(matches!(
+                decode(b"03:abc"),
+                Err(Error::InvalidLength { .. })
+            ));
+        }
     }
 }
