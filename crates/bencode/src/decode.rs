@@ -36,12 +36,9 @@ impl<'a> Decoder<'a> {
     /// Consumes the next byte, failing if it isn't `expected`.
     fn expect(&mut self, expected: u8) -> Result<(), Error> {
         let pos = self.pos;
-        let first = self.advance().ok_or(Error::UnexpectedEof)?;
-        if first != expected {
-            return Err(Error::UnexpectedByte {
-                byte: first,
-                pos: pos,
-            });
+        let byte = self.advance().ok_or(Error::UnexpectedEof)?;
+        if byte != expected {
+            return Err(Error::UnexpectedByte { byte, pos });
         }
 
         Ok(())
@@ -76,7 +73,9 @@ impl<'a> Decoder<'a> {
         Ok(Value::Int(n))
     }
 
-    fn parse_bytes(&mut self) -> Result<Value, Error> {
+    /// Reads a `<len>:<bytes>` string and returns the bytes,
+    /// borrowed from the input.
+    fn read_bytes(&mut self) -> Result<&'a [u8], Error> {
         let start = self.pos;
 
         let digits = self.read_until(b':')?;
@@ -100,7 +99,11 @@ impl<'a> Decoder<'a> {
 
         let bytes = &self.input[self.pos..self.pos + len];
         self.pos += len;
-        Ok(Value::Bytes(bytes.to_vec()))
+        Ok(bytes)
+    }
+
+    fn parse_bytes(&mut self) -> Result<Value, Error> {
+        Ok(Value::Bytes(self.read_bytes()?.to_vec()))
     }
 
     fn parse_list(&mut self) -> Result<Value, Error> {
