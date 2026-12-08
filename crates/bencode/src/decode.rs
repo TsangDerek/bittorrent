@@ -33,15 +33,23 @@ impl<'a> Decoder<'a> {
         Ok(&self.input[start..self.pos - 1])
     }
 
-    fn parse_int(&mut self) -> Result<Value, Error> {
-        let start = self.pos;
+    /// Consumes the next byte, failing if it isn't `expected`.
+    fn expect(&mut self, expected: u8) -> Result<(), Error> {
+        let pos = self.pos;
         let first = self.advance().ok_or(Error::UnexpectedEof)?;
-        if first != b'i' {
+        if first != expected {
             return Err(Error::UnexpectedByte {
                 byte: first,
-                pos: start,
+                pos: pos,
             });
         }
+
+        Ok(())
+    }
+
+    fn parse_int(&mut self) -> Result<Value, Error> {
+        let start = self.pos;
+        self.expect(b'i')?;
         let digits = self.read_until(b'e')?;
         let (negative, number) = match digits.strip_prefix(b"-") {
             Some(rest) => (true, rest),
@@ -95,10 +103,32 @@ impl<'a> Decoder<'a> {
         Ok(Value::Bytes(bytes.to_vec()))
     }
 
+    fn parse_list(&mut self) -> Result<Value, Error> {
+        self.expect(b'l')?;
+        let mut items = Vec::new();
+        loop {
+            match self.peek() {
+                Some(b'e') => {
+                    self.advance();
+                    break;
+                }
+
+                None => return Err(Error::UnexpectedEof),
+
+                Some(_) => {
+                    let item = self.parse_value()?;
+                    items.push(item);
+                }
+            }
+        }
+
+        Ok(Value::List(items))
+    }
     fn parse_value(&mut self) -> Result<Value, Error> {
         match self.peek() {
             Some(b'i') => self.parse_int(),
             Some(b'0'..=b'9') => self.parse_bytes(),
+            Some(b'l') => self.parse_list(),
             Some(byte) => Err(Error::UnexpectedByte {
                 byte,
                 pos: self.pos,
@@ -117,6 +147,35 @@ pub fn decode(input: &[u8]) -> Result<Value, Error> {
 mod tests {
     use super::*;
 
+    fn int(n: i64) -> Value {
+        Value::Int(n)
+    }
+
+    fn bytes(b: &[u8]) -> Value {
+        Value::Bytes(b.to_vec())
+    }
+
+    fn list(items: Vec<Value>) -> Value {
+        Value::List(items)
+    }
+    mod helpers {
+        use super::*;
+
+        #[test]
+        fn expect_accepts_matching_byte() {
+            let mut decoder = Decoder::new(b"l");
+            assert_eq!(decoder.expect(b'l'), Ok(()));
+        }
+
+        #[test]
+        fn expect_reports_position_of_wrong_byte() {
+            let mut decoder = Decoder::new(b"x");
+            assert_eq!(
+                decoder.expect(b'l'),
+                Err(Error::UnexpectedByte { byte: b'x', pos: 0 })
+            );
+        }
+    }
     mod int {
         use super::*;
 
@@ -218,6 +277,63 @@ mod tests {
                 decode(b"03:abc"),
                 Err(Error::InvalidLength { .. })
             ));
+        }
+    }
+    /*
+        b"le"            → Ok(Value::List(vec![]))
+        b"li1ei2ee"      → Ok(Value::List(vec![Value::Int(1), Value::Int(2)]))
+        b"l4:spami42ee"  → Ok(Value::List(vec![Value::Bytes(b"spam".to_vec()), Value::Int(42)]))
+        b"lli1eee"       → Ok(Value::List(vec![Value::List(vec![Value::Int(1)])]))
+        b"l"             → Err(Error::UnexpectedEof)
+        b"li1e"          → Err(Error::UnexpectedEof)        ← list never closed
+        b"lxe"           → Err(Error::UnexpectedByte { byte: b'x', pos: 1 })
+    * */
+    mod list {
+        use super::*;
+
+        // ---- valid ----
+
+        #[test]
+        fn parses_empty() {
+            assert_eq!(decode(b"le"), Ok(list(vec![])));
+        }
+
+        #[test]
+        fn parses_ints() {
+            assert_eq!(decode(b"li1ei2ee"), Ok(list(vec![int(1), int(2)])));
+        }
+
+        #[test]
+        fn parses_mixed_types() {
+            assert_eq!(
+                decode(b"l4:spami42ee"),
+                Ok(list(vec![bytes(b"spam"), int(42)]))
+            );
+        }
+
+        #[test]
+        fn parses_nested() {
+            assert_eq!(decode(b"lli1eee"), Ok(list(vec![list(vec![int(1)])])));
+        }
+
+        // ---- structural errors ----
+
+        #[test]
+        fn missing_items_and_end_is_eof() {
+            assert_eq!(decode(b"l"), Err(Error::UnexpectedEof));
+        }
+
+        #[test]
+        fn unclosed_list_is_eof() {
+            assert_eq!(decode(b"li1e"), Err(Error::UnexpectedEof));
+        }
+
+        #[test]
+        fn invalid_item_is_unexpected_byte() {
+            assert_eq!(
+                decode(b"lxe"),
+                Err(Error::UnexpectedByte { byte: b'x', pos: 1 })
+            );
         }
     }
 }
