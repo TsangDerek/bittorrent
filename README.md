@@ -6,6 +6,8 @@ but I wanted to learn more about rust. hence I am going to try the write a torre
 I think it should be pretty barebones with hopefully a cli interface? not sure how well that will pan out
 but. I am sure i will learn a lot along the way. will be following this documentation https://www.bittorrent.org/beps/bep_0003.html 
 
+also i will only be using nvim throughout this journey. 
+though i am not based enough to be a vim or emacs user. smh
 ### Progress
 The first part of writing a bittorrent client is to write a bencoder:
 
