@@ -1,5 +1,6 @@
 mod decode;
 mod error;
+mod token;
 mod value;
 
 pub use decode::decode;

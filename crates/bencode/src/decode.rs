@@ -1,3 +1,4 @@
+use crate::token::{END, INT_START, LENGTH_SEPARATOR, LIST_START, MINUS};
 use crate::{Error, Value};
 
 struct Decoder<'a> {
@@ -46,9 +47,9 @@ impl<'a> Decoder<'a> {
 
     fn parse_int(&mut self) -> Result<Value, Error> {
         let start = self.pos;
-        self.expect(b'i')?;
-        let digits = self.read_until(b'e')?;
-        let (negative, number) = match digits.strip_prefix(b"-") {
+        self.expect(INT_START)?;
+        let digits = self.read_until(END)?;
+        let (negative, number) = match digits.strip_prefix(&[MINUS]) {
             Some(rest) => (true, rest),
             None => (false, digits),
         };
@@ -78,7 +79,7 @@ impl<'a> Decoder<'a> {
     fn read_bytes(&mut self) -> Result<&'a [u8], Error> {
         let start = self.pos;
 
-        let digits = self.read_until(b':')?;
+        let digits = self.read_until(LENGTH_SEPARATOR)?;
 
         if digits.is_empty() || !digits.iter().all(|b| b.is_ascii_digit()) {
             return Err(Error::InvalidLength { pos: start });
@@ -107,11 +108,11 @@ impl<'a> Decoder<'a> {
     }
 
     fn parse_list(&mut self) -> Result<Value, Error> {
-        self.expect(b'l')?;
+        self.expect(LIST_START)?;
         let mut items = Vec::new();
         loop {
             match self.peek() {
-                Some(b'e') => {
+                Some(END) => {
                     self.advance();
                     break;
                 }
@@ -129,9 +130,9 @@ impl<'a> Decoder<'a> {
     }
     fn parse_value(&mut self) -> Result<Value, Error> {
         match self.peek() {
-            Some(b'i') => self.parse_int(),
+            Some(INT_START) => self.parse_int(),
             Some(b'0'..=b'9') => self.parse_bytes(),
-            Some(b'l') => self.parse_list(),
+            Some(LIST_START) => self.parse_list(),
             Some(byte) => Err(Error::UnexpectedByte {
                 byte,
                 pos: self.pos,
