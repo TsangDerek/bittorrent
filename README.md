@@ -23,3 +23,4 @@ The first part of writing a bittorrent client is to write a bencoder:
   Keys must be strings and appear in sorted order (sorted as raw strings, not alphanumerics).
 
 12/07/2026 finished writing the Int parser, Byte String parser, and list parser
+12/09/2026 finished writing decoder
