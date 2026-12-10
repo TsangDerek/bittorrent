@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use crate::token::{DICT_START, END, INT_START, LENGTH_SEPARATOR, LIST_START, MINUS};
 use crate::{Error, Value};
 
-const MAX_DEPTH: usize = 64;
+pub(crate) const MAX_DEPTH: usize = 64;
 
 struct Decoder<'a> {
     input: &'a [u8],
