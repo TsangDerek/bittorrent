@@ -11,4 +11,6 @@ pub enum Error {
     UnsortedKey { pos: usize },
 
     TrailingBytes { pos: usize },
+
+    TooDeep { pos: usize },
 }

@@ -3,14 +3,21 @@ use std::collections::BTreeMap;
 use crate::token::{DICT_START, END, INT_START, LENGTH_SEPARATOR, LIST_START, MINUS};
 use crate::{Error, Value};
 
+const MAX_DEPTH: usize = 64;
+
 struct Decoder<'a> {
     input: &'a [u8],
     pos: usize,
+    depth: usize,
 }
 
 impl<'a> Decoder<'a> {
     fn new(input: &'a [u8]) -> Self {
-        Self { input, pos: 0 }
+        Self {
+            input,
+            pos: 0,
+            depth: 0,
+        }
     }
 
     fn peek(&self) -> Option<u8> {
@@ -170,7 +177,11 @@ impl<'a> Decoder<'a> {
     }
 
     fn parse_value(&mut self) -> Result<Value, Error> {
-        match self.peek() {
+        self.depth += 1;
+        if self.depth > MAX_DEPTH {
+            return Err(Error::TooDeep { pos: self.pos });
+        }
+        let result = match self.peek() {
             Some(INT_START) => self.parse_int(),
             Some(b'0'..=b'9') => self.parse_bytes(),
             Some(LIST_START) => self.parse_list(),
@@ -180,7 +191,9 @@ impl<'a> Decoder<'a> {
                 pos: self.pos,
             }),
             None => Err(Error::UnexpectedEof),
-        }
+        };
+        self.depth -= 1;
+        result
     }
 }
 
@@ -499,6 +512,49 @@ mod tests {
                 decode(b"d1:ai1e1:ai2ee"),
                 Err(Error::UnsortedKey { pos: 7 })
             );
+        }
+    }
+
+    mod depth {
+        use super::*;
+
+        /// `depth` empty lists nested inside each other: `ll...ee...`
+        fn nested_lists(depth: usize) -> Vec<u8> {
+            let mut input = vec![b'l'; depth];
+            input.extend(vec![b'e'; depth]);
+            input
+        }
+
+        #[test]
+        fn allows_max_depth() {
+            assert!(decode(&nested_lists(MAX_DEPTH)).is_ok());
+        }
+
+        #[test]
+        fn rejects_one_past_max_depth() {
+            assert!(matches!(
+                decode(&nested_lists(MAX_DEPTH + 1)),
+                Err(Error::TooDeep { .. })
+            ));
+        }
+
+        #[test]
+        fn deep_input_fails_without_crashing() {
+            assert!(matches!(
+                decode(&nested_lists(100_000)),
+                Err(Error::TooDeep { .. })
+            ));
+        }
+
+        #[test]
+        fn wide_but_shallow_is_fine() {
+            // a list holding 1000 empty lists: only 2 levels deep
+            let mut input = vec![b'l'];
+            for _ in 0..1000 {
+                input.extend(b"le");
+            }
+            input.push(b'e');
+            assert!(decode(&input).is_ok());
         }
     }
 }
