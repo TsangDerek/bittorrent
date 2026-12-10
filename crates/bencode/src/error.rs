@@ -7,4 +7,8 @@ pub enum Error {
     InvalidInteger { pos: usize },
 
     InvalidLength { pos: usize },
+
+    UnsortedKey { pos: usize },
+
+    TrailingBytes { pos: usize },
 }

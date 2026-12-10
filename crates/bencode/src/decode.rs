@@ -1,4 +1,6 @@
-use crate::token::{END, INT_START, LENGTH_SEPARATOR, LIST_START, MINUS};
+use std::collections::BTreeMap;
+
+use crate::token::{DICT_START, END, INT_START, LENGTH_SEPARATOR, LIST_START, MINUS};
 use crate::{Error, Value};
 
 struct Decoder<'a> {
@@ -128,11 +130,51 @@ impl<'a> Decoder<'a> {
 
         Ok(Value::List(items))
     }
+
+    fn parse_dict(&mut self) -> Result<Value, Error> {
+        self.expect(DICT_START)?;
+
+        let mut map: BTreeMap<Vec<u8>, Value> = BTreeMap::new();
+
+        loop {
+            match self.peek() {
+                Some(END) => {
+                    self.advance();
+                    break;
+                }
+                None => return Err(Error::UnexpectedEof),
+                Some(b'0'..=b'9') => {
+                    let key_pos = self.pos;
+                    let key = self.read_bytes()?;
+
+                    let out_of_order = map
+                        .last_key_value()
+                        .is_some_and(|(prev, _)| key <= prev.as_slice());
+                    if out_of_order {
+                        return Err(Error::UnsortedKey { pos: key_pos });
+                    }
+
+                    let value = self.parse_value()?;
+                    map.insert(key.to_vec(), value);
+                }
+                Some(byte) => {
+                    return Err(Error::UnexpectedByte {
+                        byte: byte,
+                        pos: self.pos,
+                    });
+                }
+            }
+        }
+
+        Ok(Value::Dict(map))
+    }
+
     fn parse_value(&mut self) -> Result<Value, Error> {
         match self.peek() {
             Some(INT_START) => self.parse_int(),
             Some(b'0'..=b'9') => self.parse_bytes(),
             Some(LIST_START) => self.parse_list(),
+            Some(DICT_START) => self.parse_dict(),
             Some(byte) => Err(Error::UnexpectedByte {
                 byte,
                 pos: self.pos,
@@ -144,7 +186,12 @@ impl<'a> Decoder<'a> {
 
 pub fn decode(input: &[u8]) -> Result<Value, Error> {
     let mut decoder = Decoder::new(input);
-    decoder.parse_value()
+    let value = decoder.parse_value()?;
+
+    if decoder.input.len() != decoder.pos {
+        return Err(Error::TrailingBytes { pos: decoder.pos });
+    }
+    Ok(value)
 }
 
 #[cfg(test)]
@@ -161,6 +208,34 @@ mod tests {
 
     fn list(items: Vec<Value>) -> Value {
         Value::List(items)
+    }
+
+    fn dict(pairs: Vec<(&str, Value)>) -> Value {
+        Value::Dict(
+            pairs
+                .into_iter()
+                .map(|(key, value)| (key.as_bytes().to_vec(), value))
+                .collect(),
+        )
+    }
+
+    mod top_level {
+        use super::*;
+
+        #[test]
+        fn rejects_trailing_bytes() {
+            assert_eq!(decode(b"i1eXYZ"), Err(Error::TrailingBytes { pos: 3 }));
+        }
+
+        #[test]
+        fn rejects_two_values() {
+            assert_eq!(decode(b"i1ei2e"), Err(Error::TrailingBytes { pos: 3 }));
+        }
+
+        #[test]
+        fn empty_input_is_eof() {
+            assert_eq!(decode(b""), Err(Error::UnexpectedEof));
+        }
     }
     mod helpers {
         use super::*;
@@ -337,6 +412,92 @@ mod tests {
             assert_eq!(
                 decode(b"lxe"),
                 Err(Error::UnexpectedByte { byte: b'x', pos: 1 })
+            );
+        }
+    }
+
+    mod dict {
+        use super::*;
+
+        // ---- valid ----
+
+        #[test]
+        fn parses_empty() {
+            assert_eq!(decode(b"de"), Ok(dict(vec![])));
+        }
+
+        #[test]
+        fn parses_single_pair() {
+            assert_eq!(
+                decode(b"d3:cow3:mooe"),
+                Ok(dict(vec![("cow", bytes(b"moo"))]))
+            );
+        }
+
+        #[test]
+        fn parses_multiple_pairs() {
+            assert_eq!(
+                decode(b"d1:ai1e1:bi2ee"),
+                Ok(dict(vec![("a", int(1)), ("b", int(2))]))
+            );
+        }
+
+        #[test]
+        fn parses_list_value() {
+            assert_eq!(
+                decode(b"d4:spaml1:a1:bee"),
+                Ok(dict(vec![("spam", list(vec![bytes(b"a"), bytes(b"b")]))]))
+            );
+        }
+
+        #[test]
+        fn parses_nested() {
+            assert_eq!(
+                decode(b"d1:ad1:bi1eee"),
+                Ok(dict(vec![("a", dict(vec![("b", int(1))]))]))
+            );
+        }
+
+        // ---- structural errors ----
+
+        #[test]
+        fn missing_end_is_eof() {
+            assert_eq!(decode(b"d"), Err(Error::UnexpectedEof));
+        }
+
+        #[test]
+        fn key_without_value_is_eof() {
+            assert_eq!(decode(b"d1:a"), Err(Error::UnexpectedEof));
+        }
+
+        #[test]
+        fn unclosed_dict_is_eof() {
+            assert_eq!(decode(b"d1:ai1e"), Err(Error::UnexpectedEof));
+        }
+
+        #[test]
+        fn non_string_key_is_unexpected_byte() {
+            assert_eq!(
+                decode(b"di1ei2ee"),
+                Err(Error::UnexpectedByte { byte: b'i', pos: 1 })
+            );
+        }
+
+        // ---- key order ----
+
+        #[test]
+        fn rejects_unsorted_keys() {
+            assert_eq!(
+                decode(b"d1:bi1e1:ai2ee"),
+                Err(Error::UnsortedKey { pos: 7 })
+            );
+        }
+
+        #[test]
+        fn rejects_duplicate_keys() {
+            assert_eq!(
+                decode(b"d1:ai1e1:ai2ee"),
+                Err(Error::UnsortedKey { pos: 7 })
             );
         }
     }
